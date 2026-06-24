@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoSnap AI - Advanced Waste Classifier</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #eaeff2; text-align: center; padding: 20px; color: #333; margin: 0; }
+        .wrapper { display: flex; justify-content: center; align-items: start; min-height: 100vh; padding-top: 30px; }
+        .main-card { max-width: 600px; width: 100%; background: white; padding: 30px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.08); border-top: 6px solid #2e7d32; }
+        h1 { color: #2e7d32; margin-top: 0; margin-bottom: 5px; font-size: 2.2em; }
+        p.subtitle { color: #666; margin-top: 0; margin-bottom: 25px; font-weight: 500; font-size: 1.05em; }
+        
+        .controls-section { background: #f8fafc; padding: 20px; border-radius: 12px; margin-bottom: 25px; border: 1px solid #e2e8f0; text-align: left; }
+        .control-group { margin-bottom: 15px; display: flex; flex-direction: column; gap: 8px; }
+        .control-group:last-child { margin-bottom: 0; }
+        label { font-weight: bold; color: #4a5568; font-size: 0.95em; }
+        
+        button { background-color: #2e7d32; color: white; border: none; padding: 12px 20px; border-radius: 8px; cursor: pointer; font-size: 1em; font-weight: 600; transition: background 0.2s, transform 0.1s; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+        button:hover { background-color: #1b5e20; }
+        button:active { transform: translateY(1px); }
+        button.secondary { background-color: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+        button.secondary:hover { background-color: #e2e8f0; color: #1e293b; }
+        button:disabled { background-color: #cbd5e1; cursor: not-allowed; opacity: 0.7; }
+
+        .image-preview-container { margin: 20px auto; position: relative; border-radius: 12px; overflow: hidden; background: #111; max-width: 100%; display: flex; justify-content: center; align-items: center; min-height: 250px; border: 2px dashed #cbd5e1; display: none; }
+        video, img#uploaded-image { max-width: 100%; height: auto; border-radius: 8px; display: block; }
+        video { transform: scaleX(-1); background: #222; max-height: 400px; display: none;}
+        img#uploaded-image { max-height: 400px; display: none; object-fit: contain;}
+        #status { font-weight: bold; color: #e65100; margin-top: 15px; min-height: 1.2em; }
+        
+        .result-box { background: #f0fdf4; border-left: 6px solid #2e7d32; padding: 20px; border-radius: 8px; margin-top: 25px; display: none; text-align: left; }
+        .result-title { font-weight: 800; font-size: 1.2em; color: #166534; margin-bottom: 8px; }
+        .instruction { font-size: 1em; color: #334155; line-height: 1.5; }
+        .highlight { color: #1b5e20; font-weight: 700; background: #dcfce7; padding: 2px 6px; border-radius: 4px; }
+        
+        .input-hidden { opacity: 0; position: absolute; z-index: -1; }
+    </style>
+</head>
+<body>
+
+<div class="wrapper">
+    <div class="main-card">
+        <h1>EcoSnap AI</h1>
+        <p class="subtitle">SDG 12: Advanced Waste Segregation Assistant</p>
+        
+        <div class="controls-section">
+            <div class="control-group">
+                <label>Method 1: Live Detection</label>
+                <div>
+                    <button id="start-webcam-btn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        Start Webcam (Real-time)
+                    </button>
+                    <button id="stop-webcam-btn" class="secondary" style="display: none;">Stop Webcam</button>
+                </div>
+            </div>
+            
+            <div class="control-group">
+                <label>Method 2: Upload Image</label>
+                <div>
+                    <input type="file" id="image-upload" accept="image/png, image/jpeg, image/jpg" class="input-hidden">
+                    <button id="upload-trigger-btn" class="secondary">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        Choose Image File...
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="status">Loading AI Model... Please wait.</div>
+        
+        <div id="media-container" class="image-preview-container">
+            <video id="webcam" autoplay playsinline muted width="400" height="300"></video>
+            <img id="uploaded-image" alt="Upload Preview">
+        </div>
+        
+        <canvas id="process-canvas" width="400" height="300" style="display:none;"></canvas>
+        
+        <div id="result-container" class="result-box">
+            <div class="result-title">Detected: <span id="detected-item" class="highlight">-</span></div>
+            <div class="instruction"><strong>Disposal Action:</strong> <span id="action-text">-</span></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('webcam');
+    const uploadedImage = document.getElementById('uploaded-image');
+    const mediaContainer = document.getElementById('media-container');
+    const statusText = document.getElementById('status');
+    const resultContainer = document.getElementById('result-container');
+    const detectedItem = document.getElementById('detected-item');
+    const actionText = document.getElementById('action-text');
+    const startWebcamBtn = document.getElementById('start-webcam-btn');
+    const stopWebcamBtn = document.getElementById('stop-webcam-btn');
+    const imageUploadInput = document.getElementById('image-upload');
+    const uploadTriggerBtn = document.getElementById('upload-trigger-btn');
+    const processCanvas = document.getElementById('process-canvas');
+    const ctx = processCanvas.getContext('2d');
+
+    let model;
+    let isLive = false;
+    let webcamStream = null;
+
+    // Environmental rules mapping basic objects to waste categories (extended)
+    const wasteRules = {
+        'bottle': { action: 'Recyclable Plastic', tip: 'Empty and rinse before throwing into the BLUE bin.' },
+        'cup': { action: 'Recyclable / Landfill', tip: 'Check bottom for symbol. If paper-based with wax, throw in LANDFILL.' },
+        'banana': { action: 'Organic Waste', tip: 'Compostable. Throw into the GREEN organic bin.' },
+        'apple': { action: 'Organic Waste', tip: 'Compostable. Throw into the GREEN organic bin.' },
+        'packet': { action: 'Landfill / Plastic Wrapper', tip: 'Soft plastics usually go to designated supermarket recycling or general waste.' },
+        'box': { action: 'Paper & Cardboard', tip: 'Flatten completely and place in the BLUE/YELLOW recycling bin.' },
+        'paper': { action: 'Paper Recycling', tip: 'Keep it dry and clean, place in Paper recycling.' },
+        'cellular telephone': { action: 'E-Waste', tip: 'Do not trash! Drop off at an authorized electronic recycling center.' },
+        'pen': { action: 'Landfill Waste', tip: 'Mixed materials mean it must go to General Waste.' }
+    };
+
+    // Main Run Block: Load Model First
+    async function initAI() {
+        startWebcamBtn.disabled = true;
+        uploadTriggerBtn.disabled = true;
+        model = await mobilenet.load();
+        statusText.innerText = "AI System Active! Choose a detection method above.";
+        startWebcamBtn.disabled = false;
+        uploadTriggerBtn.disabled = false;
+    }
+
+    // Process Classification Results (Unified)
+  // Process Classification Results (Unified)
+    function displayResults(predictions) {
+        if (!predictions || predictions.length === 0) {
+            actionText.innerHTML = `<strong>[Landfill Waste]</strong> Place in general waste bin.`;
+            resultContainer.style.display = 'block';
+            return;
+        }
+
+        const topPrediction = predictions[0].className.toLowerCase();
+        detectedItem.innerText = predictions[0].className.split(',')[0]; // Primary name
+        
+        let matched = false;
+        for (let key in wasteRules) {
+            if (topPrediction.includes(key)) {
+                actionText.innerHTML = `<strong>[${wasteRules[key].action}]</strong> ${wasteRules[key].tip}`;
+                matched = true;
+                break;
+            }
+        }
+        
+        // CATCH-ALL SMART LOGIC: If it doesn't match our strict list, categorize it smartly!
+        if (!matched) {
+            // If the model detects common food-related terms, treat it as organic
+            if (topPrediction.includes('food') || topPrediction.includes('bread') || topPrediction.includes('pretzel') || topPrediction.includes('snack') || topPrediction.includes('dish')) {
+                actionText.innerHTML = `<strong>[Organic Waste]</strong> Food scraps/snacks are compostable. Throw into the GREEN organic bin.`;
+            } else {
+                // Default fallback for random household items
+                actionText.innerHTML = `<strong>[Landfill / General Waste]</strong> Non-recyclable mixed material. Place in the standard waste bin.`;
+            }
+        }
+        
+        resultContainer.style.display = 'block';
+    }
+    // --- METHOD 1: LIVE WEBCAM ---
+    async function startWebcam() {
+        resetDisplays();
+        try {
+            webcamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = webcamStream;
+            video.style.display = 'block';
+            mediaContainer.style.display = 'flex';
+            
+            startWebcamBtn.style.display = 'none';
+            stopWebcamBtn.style.display = 'inline-flex';
+            
+            isLive = true;
+            statusText.innerText = "Live Detection Active. Hold an object up.";
+            predictLive();
+        } catch (e) {
+            statusText.innerText = "Webcam access denied or unavailable.";
+        }
+    }
+
+    function stopWebcam() {
+        isLive = false;
+        if (webcamStream) {
+            webcamStream.getTracks().forEach(track => track.stop());
+            webcamStream = null;
+        }
+        video.style.display = 'none';
+        mediaContainer.style.display = 'none';
+        stopWebcamBtn.style.display = 'none';
+        startWebcamBtn.style.display = 'inline-flex';
+        statusText.innerText = "Live Detection Stopped.";
+        resultContainer.style.display = 'none';
+    }
+
+    async function predictLive() {
+        if (!model || !isLive) return;
+        const predictions = await model.classify(video);
+        displayResults(predictions);
+        requestAnimationFrame(predictLive);
+    }
+
+    // --- METHOD 2: IMAGE UPLOAD ---
+    uploadTriggerBtn.addEventListener('click', () => imageUploadInput.click());
+
+    imageUploadInput.addEventListener('change', (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        
+        // If live, stop it first
+        if(isLive) stopWebcam();
+        resetDisplays();
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            uploadedImage.src = e.target.result;
+            uploadedImage.onload = () => {
+                // Prepare Canvas (required to process static image with MobileNet)
+                processCanvas.width = uploadedImage.naturalWidth;
+                processCanvas.height = uploadedImage.naturalHeight;
+                ctx.drawImage(uploadedImage, 0, 0);
+                
+                uploadedImage.style.display = 'block';
+                mediaContainer.style.display = 'flex';
+                statusText.innerText = "Processing uploaded image...";
+                classifyStaticImage();
+            };
+        };
+        reader.readAsDataURL(file);
+    });
+
+    async function classifyStaticImage() {
+        // We classify the canvas, not the image element directly
+        const predictions = await model.classify(processCanvas);
+        displayResults(predictions);
+        statusText.innerText = "Image Processing Complete.";
+    }
+
+    // Unified helper to hide everything before a new action
+    function resetDisplays() {
+        video.style.display = 'none';
+        uploadedImage.style.display = 'none';
+        mediaContainer.style.display = 'none';
+        resultContainer.style.display = 'none';
+        statusText.innerText = "";
+    }
+
+    // Event Listeners
+    startWebcamBtn.addEventListener('click', startWebcam);
+    stopWebcamBtn.addEventListener('click', stopWebcam);
+
+    // Initialize
+    initAI();
+</script>
+</body>
+</html>
